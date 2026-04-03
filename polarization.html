@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Linearly Polarized Light & Malus's Law</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #1a1a1a; color: white; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        #ui-container { position: absolute; top: 20px; left: 20px; background: rgba(0, 0, 0, 0.7); padding: 20px; border-radius: 8px; border: 1px solid #444; }
+        .control-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; }
+        input[type=range] { width: 200px; }
+        .readout { font-size: 1.1em; color: #4dc3ff; margin-top: 5px; }
+        #labels { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+        .axis-label { position: absolute; color: #fff; font-weight: bold; font-size: 14px; text-shadow: 1px 1px 2px black; transform: translate(-50%, -50%); }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+
+    <div id="ui-container">
+        <div class="control-group">
+            <label for="angle-slider">Polarizer Angle (Degrees)</label>
+            <input type="range" id="angle-slider" min="0" max="360" value="0">
+            <div id="angle-readout" class="readout">Angle: 0°</div>
+        </div>
+        <div class="control-group">
+            <label for="speed-slider">Propagation Speed</label>
+            <input type="range" id="speed-slider" min="0" max="10" value="5">
+        </div>
+        <div class="control-group">
+            <div>Theoretical Transmission:</div>
+            <div id="transmission-readout" class="readout">Intensity: 100%</div>
+        </div>
+        <div style="font-size: 0.8em; color: #aaa; margin-top: 15px;">
+            * Click and drag to rotate the camera view.
+        </div>
+    </div>
+
+    <div id="labels">
+        <div id="label-x" class="axis-label">X</div>
+        <div id="label-y" class="axis-label">Y</div>
+        <div id="label-z" class="axis-label">Z</div>
+    </div>
+
+    <script>
+        // 1. Scene Setup
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(15, 10, 20);
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+
+        // 2. Axes Generation
+        const origin = new THREE.Vector3(0, 0, 0);
+        const axisLengthZ = 15;
+        const axisLengthXY = 6;
+
+        function createAxis(dir, color, length, hasPositiveArrow, hasNegativeArrow) {
+            const material = new THREE.LineBasicMaterial({ color: color });
+            const points = [];
+            points.push(new THREE.Vector3().copy(dir).multiplyScalar(-length));
+            points.push(new THREE.Vector3().copy(dir).multiplyScalar(length));
+            const geometry = new THREE.BufferGeometry().setFromPoints(points);
+            const line = new THREE.Line(geometry, material);
+            scene.add(line);
+
+            if (hasPositiveArrow) {
+                const arrow = new THREE.ArrowHelper(dir, new THREE.Vector3().copy(dir).multiplyScalar(length), 1, color, 0.5, 0.5);
+                scene.add(arrow);
+            }
+        }
+
+        // Z-axis (Long, arrow only on positive end)
+        createAxis(new THREE.Vector3(0, 0, 1), 0xaaaaaa, axisLengthZ, true, false);
+        // X-axis (Short, arrow only on positive end)
+        createAxis(new THREE.Vector3(1, 0, 0), 0xff5555, axisLengthXY, true, false);
+        // Y-axis (Short, arrow only on positive end)
+        createAxis(new THREE.Vector3(0, 1, 0), 0x55ff55, axisLengthXY, true, false);
+
+        // 3. Polarizer Setup
+        const diskRadius = 4;
+        const diskGeometry = new THREE.CylinderGeometry(diskRadius, diskRadius, 0.1, 64);
+        const diskMaterial = new THREE.MeshBasicMaterial({ color: 0x88ccff, transparent: true, opacity: 0.3, side: THREE.DoubleSide });
+        const polarizer = new THREE.Mesh(diskGeometry, diskMaterial);
+        polarizer.rotation.x = Math.PI / 2; // Stand it up in X-Y plane
+        scene.add(polarizer);
+
+        // Lines on polarizer
+        const lineMat = new THREE.LineBasicMaterial({ color: 0xffffff });
+        const linesGroup = new THREE.Group();
+        for (let i = -diskRadius + 0.5; i < diskRadius; i += 0.5) {
+            const height = Math.sqrt(diskRadius*diskRadius - i*i);
+            const geom = new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(i, 0.06, -height), new THREE.Vector3(i, 0.06, height)
+            ]);
+            linesGroup.add(new THREE.Line(geom, lineMat));
+        }
+        polarizer.add(linesGroup); // Group lines with polarizer to rotate together
+
+        // 4. Wave Setup
+        const numPoints = 200;
+        const waveGroup = new THREE.Group();
+        scene.add(waveGroup);
+        const vectors = []; // Store arrow helpers for E-field
+
+        // Incident Wave Material
+        const matIn = new THREE.LineBasicMaterial({ color: 0xff5555, linewidth: 2 });
+        const geoIn = new THREE.BufferGeometry();
+        const posIn = new Float32Array(numPoints * 3);
+        geoIn.setAttribute('position', new THREE.BufferAttribute(posIn, 3));
+        const lineIn = new THREE.Line(geoIn, matIn);
+        waveGroup.add(lineIn);
+
+        // Transmitted Wave Material
+        const matOut = new THREE.LineBasicMaterial({ color: 0x5555ff, linewidth: 2 });
+        const geoOut = new THREE.BufferGeometry();
+        const posOut = new Float32Array(numPoints * 3);
+        geoOut.setAttribute('position', new THREE.BufferAttribute(posOut, 3));
+        const lineOut = new THREE.Line(geoOut, matOut);
+        waveGroup.add(lineOut);
+
+        // Initialize E-field arrows
+        const vectorCount = 15; // Number of arrows per wave
+        for(let i=0; i<vectorCount*2; i++) {
+            const color = i < vectorCount ? 0xff5555 : 0x5555ff;
+            const arrow = new THREE.ArrowHelper(new THREE.Vector3(1,0,0), new THREE.Vector3(0,0,0), 0.1, color, 0.3, 0.3);
+            vectors.push(arrow);
+            waveGroup.add(arrow);
+        }
+
+        // 5. Animation Variables & UI
+        let phase = 0;
+        const angleSlider = document.getElementById('angle-slider');
+        const speedSlider = document.getElementById('speed-slider');
+        const angleReadout = document.getElementById('angle-readout');
+        const transReadout = document.getElementById('transmission-readout');
+        
+        const labelX = document.getElementById('label-x');
+        const labelY = document.getElementById('label-y');
+        const labelZ = document.getElementById('label-z');
+
+        function updateLabels() {
+            const tempV = new THREE.Vector3();
+            // X label
+            tempV.set(axisLengthXY + 1, 0, 0); tempV.project(camera);
+            labelX.style.left = (tempV.x * .5 + .5) * window.innerWidth + 'px';
+            labelX.style.top = (tempV.y * -.5 + .5) * window.innerHeight + 'px';
+            // Y label
+            tempV.set(0, axisLengthXY + 1, 0); tempV.project(camera);
+            labelY.style.left = (tempV.x * .5 + .5) * window.innerWidth + 'px';
+            labelY.style.top = (tempV.y * -.5 + .5) * window.innerHeight + 'px';
+            // Z label
+            tempV.set(0, 0, axisLengthZ + 1); tempV.project(camera);
+            labelZ.style.left = (tempV.x * .5 + .5) * window.innerWidth + 'px';
+            labelZ.style.top = (tempV.y * -.5 + .5) * window.innerHeight + 'px';
+        }
+
+        // 6. Main Render Loop
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const speed = parseFloat(speedSlider.value) * 0.01;
+            phase -= speed; // Move forward along +Z
+
+            const thetaDeg = parseFloat(angleSlider.value);
+            const thetaRad = thetaDeg * (Math.PI / 180);
+            
+            // Rotate Polarizer
+            polarizer.rotation.y = thetaRad; // Note: parent is rotated X, so local Y is global Z
+
+            angleReadout.innerText = `Angle: ${thetaDeg}°`;
+            const intensity = Math.pow(Math.cos(thetaRad), 2);
+            transReadout.innerText = `Intensity: ${(intensity * 100).toFixed(1)}%`;
+
+            const amplitude = 3.0; // Base wave height
+            const k = 1.5; // Spatial frequency
+
+            // Update Waves
+            for (let i = 0; i < numPoints; i++) {
+                // Incident (z from -15 to 0)
+                const zIn = -15 + (15 * (i / numPoints));
+                const xIn = amplitude * Math.sin(k * zIn - phase);
+                posIn[i*3] = xIn; posIn[i*3+1] = 0; posIn[i*3+2] = zIn;
+
+                // Transmitted (z from 0 to 15)
+                const zOut = 15 * (i / numPoints);
+                const aOut = amplitude * Math.cos(thetaRad); // Malus law amplitude
+                const valOut = aOut * Math.sin(k * zOut - phase);
+                // Oscillates along the polarizer's axis
+                posOut[i*3] = valOut * Math.cos(thetaRad); 
+                posOut[i*3+1] = valOut * Math.sin(thetaRad);
+                posOut[i*3+2] = zOut;
+            }
+            geoIn.attributes.position.needsUpdate = true;
+            geoOut.attributes.position.needsUpdate = true;
+
+            // Update E-field Vectors
+            for(let i=0; i<vectorCount; i++) {
+                // Incident arrows
+                const zIn = -14 + (14 * (i / vectorCount));
+                const valIn = amplitude * Math.sin(k * zIn - phase);
+                const vIn = vectors[i];
+                vIn.position.set(0, 0, zIn);
+                vIn.setDirection(new THREE.Vector3(Math.sign(valIn), 0, 0));
+                vIn.setLength(Math.max(0.1, Math.abs(valIn)), 0.3, 0.3);
+
+                // Transmitted arrows
+                const zOut = 1 + (14 * (i / vectorCount));
+                const aOut = amplitude * Math.cos(thetaRad);
+                const valOut = aOut * Math.sin(k * zOut - phase);
+                const vOut = vectors[i + vectorCount];
+                vOut.position.set(0, 0, zOut);
+                
+                if (Math.abs(valOut) > 0.01) {
+                    const dirX = Math.cos(thetaRad) * Math.sign(valOut);
+                    const dirY = Math.sin(thetaRad) * Math.sign(valOut);
+                    vOut.setDirection(new THREE.Vector3(dirX, dirY, 0).normalize());
+                    vOut.setLength(Math.abs(valOut), 0.3, 0.3);
+                } else {
+                    vOut.setLength(0.01); // Hide if 0
+                }
+            }
+
+            controls.update();
+            updateLabels();
+            renderer.render(scene, camera);
+        }
+
+        // Handle Window Resize
+        window.addEventListener('resize', onWindowResize, false);
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        animate();
+    </script>
+</body>
+</html>
