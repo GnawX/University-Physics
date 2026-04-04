@@ -88,13 +88,13 @@
         polarizer.rotation.x = Math.PI / 2; // Stand it up in X-Y plane
         scene.add(polarizer);
 
-        // Lines on polarizer
+        // Lines on polarizer - CORRECTED TO ALIGN WITH X-AXIS AT 0 DEGREES
         const lineMat = new THREE.LineBasicMaterial({ color: 0xffffff });
         const linesGroup = new THREE.Group();
         for (let i = -diskRadius + 0.5; i < diskRadius; i += 0.5) {
-            const height = Math.sqrt(diskRadius*diskRadius - i*i);
+            const width = Math.sqrt(diskRadius*diskRadius - i*i);
             const geom = new THREE.BufferGeometry().setFromPoints([
-                new THREE.Vector3(i, 0.06, -height), new THREE.Vector3(i, 0.06, height)
+                new THREE.Vector3(-width, 0.06, i), new THREE.Vector3(width, 0.06, i)
             ]);
             linesGroup.add(new THREE.Line(geom, lineMat));
         }
